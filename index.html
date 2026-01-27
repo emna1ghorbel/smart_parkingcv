@@ -1,0 +1,123 @@
+
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import HTMLResponse
+import subprocess
+import asyncio
+
+app = FastAPI()
+
+HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Exécuter projet.py - FastAPI</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover { background: #45a049; }
+        #output {
+            margin-top: 20px;
+            background: #1e1e1e;
+            color: #00ff00;
+            padding: 15px;
+            border-radius: 5px;
+            min-height: 200px;
+            font-family: 'Courier New', monospace;
+            overflow-y: auto;
+            max-height: 400px;
+        }
+        .log { margin: 5px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Exécuter projet.py avec FastAPI</h1>
+        <button onclick="runScript()">Lancer le script</button>
+        <div id="output"></div>
+    </div>
+
+    <script>
+        let ws = null;
+        
+        function runScript() {
+            const output = document.getElementById('output');
+            output.innerHTML = '<div class="log">🔄 Connexion au serveur...</div>';
+            
+            ws = new WebSocket('ws://localhost:8000/ws');
+            
+            ws.onopen = function() {
+                output.innerHTML += '<div class="log">✅ Connecté ! Démarrage du script...</div>';
+                ws.send('start');
+            };
+            
+            ws.onmessage = function(event) {
+                output.innerHTML += '<div class="log">' + event.data + '</div>';
+                output.scrollTop = output.scrollHeight;
+            };
+            
+            ws.onerror = function(error) {
+                output.innerHTML += '<div class="log">❌ Erreur: ' + error + '</div>';
+            };
+            
+            ws.onclose = function() {
+                output.innerHTML += '<div class="log">✅ Script terminé</div>';
+            };
+        }
+    </script>
+</body>
+</html>
+"""
+
+@app.get("/")
+async def get():
+    return HTMLResponse(HTML)
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    
+    try:
+        data = await websocket.receive_text()
+        if data == "start":
+            # Exécuter projet.py et envoyer l'output en temps réel
+            process = subprocess.Popen(
+                ['python', 'projet.py'],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1
+            )
+            
+            # Lire l'output ligne par ligne
+            for line in process.stdout:
+                await websocket.send_text(line.strip())
+            
+            process.wait()
+            await websocket.send_text(f"Code de sortie: {process.returncode}")
+            
+    except Exception as e:
+        await websocket.send_text(f"Erreur: {str(e)}")
+    finally:
+        await websocket.close()
+
+# Pour lancer: uvicorn methode2_fastapi:app --reload --port 8000
